@@ -7,8 +7,10 @@ const loginButton = document.getElementById('login-button');
 const googleLoginButton = document.getElementById('google-login');
 const signoutButton = document.getElementById('signout-button');
 const refreshButton = document.getElementById('refresh-button');
+const enableNotificationsButton = document.getElementById('enable-notifications');
 const banner = document.getElementById('status-banner');
 const lastUpdated = document.getElementById('last-updated');
+const notificationStatus = document.getElementById('notification-status');
 const cardTemplate = document.getElementById('application-card-template');
 const filterButtons = [...document.querySelectorAll('.filter-button')];
 const countEls = {
@@ -25,13 +27,17 @@ const statusLabel = {
   rejected: 'Refusée'
 };
 const applicationEndpoint = `${API_BASE_URL}/api/admin/applications`;
-const pollInterval = 5000;
+const notificationEndpoint = `${API_BASE_URL}/api/admin/notifications`;
+const applicationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 let activeFilter = 'all';
 let applicationsCache = [];
+const pendingRegistrationIds = new Set();
 let isFetching = false;
 let hasLoaded = false;
-let pollTimeout;
+let notificationController;
+let notificationRetryTimeout;
+let notificationConnectionState = 'disconnected';
 let supabaseClient;
 let authSession;
 
@@ -45,6 +51,33 @@ function buildHeaders() {
 function setBanner(message, type = 'info') {
   banner.textContent = message;
   banner.dataset.type = type;
+}
+
+function updateNotificationStatus() {
+  const isAuthenticated = Boolean(authSession?.access_token);
+  const supportsDesktopNotifications = window.isSecureContext && 'Notification' in window;
+  const permission = supportsDesktopNotifications ? window.Notification.permission : 'unsupported';
+  const connectionMessage = {
+    connecting: 'Connexion aux alertes en temps réel…',
+    connected: 'Alertes en temps réel actives.',
+    reconnecting: 'Connexion interrompue; nouvelle tentative automatique…',
+    disconnected: 'Alertes en temps réel inactives.'
+  }[notificationConnectionState];
+  const desktopMessage = permission === 'granted'
+    ? ' Alertes bureau activées.'
+    : permission === 'denied'
+      ? ' Alertes bureau bloquées par le navigateur.'
+      : permission === 'default'
+        ? ' Vous pouvez activer les alertes bureau.'
+        : ' Les alertes bureau ne sont pas disponibles ici.';
+
+  enableNotificationsButton.classList.toggle(
+    'hidden',
+    !isAuthenticated || !supportsDesktopNotifications || permission !== 'default'
+  );
+  notificationStatus.textContent = isAuthenticated
+    ? `${connectionMessage}${desktopMessage}`
+    : 'Connectez-vous pour recevoir les alertes en direct.';
 }
 
 function formatDate(value) {
@@ -285,7 +318,127 @@ async function readError(response) {
   return payload.error || `Le serveur a répondu avec le code ${response.status}.`;
 }
 
-async function fetchApplications({ quiet = false } = {}) {
+function handleNotificationEvent(message) {
+  const lines = message.split(/\r?\n/);
+  const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+  if (eventName !== 'new-registration') return;
+
+  const data = lines
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .join('\n');
+  let applicationId;
+  try {
+    const payload = JSON.parse(data);
+    if (typeof payload.applicationId !== 'string' || !applicationIdPattern.test(payload.applicationId)) {
+      throw new Error('The notification did not contain a valid application reference.');
+    }
+    applicationId = payload.applicationId;
+  } catch (error) {
+    console.error('Ignoring an invalid registration notification.', error);
+    return;
+  }
+
+  pendingRegistrationIds.add(applicationId);
+  const count = pendingRegistrationIds.size;
+  setBanner(
+    `${count} nouvelle${count > 1 ? 's' : ''} candidature${count > 1 ? 's' : ''} reçue${count > 1 ? 's' : ''}. Actualisez la liste pour l’afficher.`,
+    'success'
+  );
+
+  if (window.isSecureContext && 'Notification' in window && window.Notification.permission === 'granted') {
+    try {
+      new window.Notification('Nouvelle candidature Papyrus', {
+        body: 'Une nouvelle candidature est disponible dans le secrétariat.'
+      });
+    } catch (error) {
+      console.error('Unable to display a desktop registration notification.', error);
+    }
+  }
+}
+
+async function connectNotificationStream() {
+  if (!authSession?.access_token || notificationController) return;
+  window.clearTimeout(notificationRetryTimeout);
+  notificationRetryTimeout = null;
+
+  const controller = new AbortController();
+  notificationController = controller;
+  notificationConnectionState = 'connecting';
+  updateNotificationStatus();
+
+  try {
+    const response = await fetch(notificationEndpoint, {
+      headers: {
+        ...buildHeaders(),
+        Accept: 'text/event-stream'
+      },
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
+      throw new Error('Le serveur n’a pas ouvert le flux de notifications attendu.');
+    }
+
+    notificationConnectionState = 'connected';
+    updateNotificationStatus();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (!controller.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        let separator = /\r?\n\r?\n/.exec(buffer);
+        while (separator) {
+          handleNotificationEvent(buffer.slice(0, separator.index));
+          buffer = buffer.slice(separator.index + separator[0].length);
+          separator = /\r?\n\r?\n/.exec(buffer);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (!controller.signal.aborted) {
+      throw new Error('Le flux de notifications s’est terminé.');
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      notificationConnectionState = 'reconnecting';
+      updateNotificationStatus();
+      console.error('Registration notification stream disconnected.', error);
+    }
+  } finally {
+    if (notificationController === controller) {
+      notificationController = null;
+      if (authSession?.access_token && !controller.signal.aborted) {
+        notificationRetryTimeout = window.setTimeout(connectNotificationStream, 5000);
+      } else {
+        notificationConnectionState = 'disconnected';
+        updateNotificationStatus();
+      }
+    }
+  }
+}
+
+function stopNotificationStream() {
+  window.clearTimeout(notificationRetryTimeout);
+  notificationRetryTimeout = null;
+  const controller = notificationController;
+  notificationController = null;
+  controller?.abort();
+  notificationConnectionState = 'disconnected';
+  updateNotificationStatus();
+}
+
+async function fetchApplications() {
   if (isFetching || document.hidden) return;
   if (!authSession?.access_token) {
     listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Connectez-vous pour consulter les dossiers</strong><span>Utilisez le compte e-mail ou Google autorisé du secrétariat.</span></div>';
@@ -304,6 +457,10 @@ async function fetchApplications({ quiet = false } = {}) {
 
     const payload = await response.json();
     const nextApplications = Array.isArray(payload.applications) ? payload.applications : [];
+    const currentIds = new Set(nextApplications.map((application) => application.id));
+    for (const applicationId of pendingRegistrationIds) {
+      if (currentIds.has(applicationId)) pendingRegistrationIds.delete(applicationId);
+    }
     const previousIds = new Set(applicationsCache.map((application) => application.id));
     const previousPayments = new Map(applicationsCache.map((application) => [application.id, application.paymentStatus]));
     const newCount = hasLoaded
@@ -326,8 +483,10 @@ async function fetchApplications({ quiet = false } = {}) {
       setBanner(`${newCount} nouvelle${newCount > 1 ? 's' : ''} candidature${newCount > 1 ? 's' : ''} reçue${newCount > 1 ? 's' : ''}.`, 'success');
     } else if (paidCount > 0) {
       setBanner(`${paidCount} paiement${paidCount > 1 ? 's' : ''} déclaré${paidCount > 1 ? 's' : ''} par ${paidCount > 1 ? 'des parents' : 'un parent'}.`, 'success');
-    } else if (!quiet) {
-      setBanner(`${applicationsCache.length} dossier${applicationsCache.length > 1 ? 's' : ''} synchronisé${applicationsCache.length > 1 ? 's' : ''}. Actualisation automatique toutes les 5 secondes.`, 'success');
+    } else if (pendingRegistrationIds.size > 0) {
+      setBanner('Une nouvelle candidature signalée ne figure pas dans la liste reçue. Actualisez à nouveau pour vérifier.', 'info');
+    } else {
+      setBanner(`${applicationsCache.length} dossier${applicationsCache.length > 1 ? 's' : ''} actualisé${applicationsCache.length > 1 ? 's' : ''}.`, 'success');
     }
   } catch (error) {
     setBanner(error.message || 'Impossible de joindre le serveur des candidatures.', 'error');
@@ -416,10 +575,12 @@ function updateAuthControls(session) {
   loginButton.disabled = Boolean(session);
   googleLoginButton.classList.toggle('hidden', Boolean(session));
   signoutButton.classList.toggle('hidden', !session);
+  updateNotificationStatus();
 }
 
 function clearAuthenticatedData() {
   applicationsCache = [];
+  pendingRegistrationIds.clear();
   hasLoaded = false;
   renderCounters([]);
   listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Session fermée</strong><span>Connectez-vous avec le compte e-mail ou Google autorisé du secrétariat.</span></div>';
@@ -443,23 +604,27 @@ async function initializeAuth() {
     updateAuthControls(authSession);
     if (authSession) {
       fetchApplications();
-      scheduleNextPoll();
+      connectNotificationStream();
     }
     else clearAuthenticatedData();
 
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
+    supabaseClient.auth.onAuthStateChange((event, session) => {
       const wasAuthenticated = Boolean(authSession);
+      const previousToken = authSession?.access_token;
       authSession = session;
       updateAuthControls(session);
       if (session) {
-        fetchApplications();
-        scheduleNextPoll();
+        if (!wasAuthenticated || event === 'SIGNED_IN') fetchApplications();
+        if (session.access_token !== previousToken) stopNotificationStream();
+        connectNotificationStream();
       } else if (wasAuthenticated) {
-        window.clearTimeout(pollTimeout);
+        stopNotificationStream();
         clearAuthenticatedData();
       }
     });
   } catch (error) {
+    authSession = null;
+    stopNotificationStream();
     updateAuthControls(null);
     setBanner(error.message || 'Impossible de préparer la connexion au secrétariat.', 'error');
     listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">!</span><strong>Connexion indisponible</strong><span>Vérifiez la configuration Supabase du serveur puis actualisez.</span></div>';
@@ -467,6 +632,28 @@ async function initializeAuth() {
 }
 
 refreshButton.addEventListener('click', () => fetchApplications());
+
+enableNotificationsButton.addEventListener('click', async () => {
+  if (!window.isSecureContext || !('Notification' in window)) {
+    setBanner('Les alertes bureau ne sont pas disponibles dans ce navigateur ou contexte.', 'error');
+    return;
+  }
+
+  enableNotificationsButton.disabled = true;
+  try {
+    const permission = await window.Notification.requestPermission();
+    updateNotificationStatus();
+    if (permission === 'granted') {
+      setBanner('Les alertes bureau sont activées. Les alertes dans l’application restent disponibles.', 'success');
+    } else {
+      setBanner('Autorisation refusée. Les alertes resteront visibles dans l’application.', 'info');
+    }
+  } catch (error) {
+    setBanner(error.message || 'Impossible de demander l’autorisation des alertes bureau.', 'error');
+  } finally {
+    enableNotificationsButton.disabled = false;
+  }
+});
 
 for (const button of filterButtons) {
   button.addEventListener('click', () => {
@@ -479,23 +666,5 @@ for (const button of filterButtons) {
     renderApplications();
   });
 }
-
-function scheduleNextPoll() {
-  window.clearTimeout(pollTimeout);
-  if (!authSession?.access_token) return;
-  pollTimeout = window.setTimeout(async () => {
-    await fetchApplications({ quiet: true });
-    scheduleNextPoll();
-  }, pollInterval);
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    window.clearTimeout(pollTimeout);
-  } else {
-    fetchApplications({ quiet: true });
-    scheduleNextPoll();
-  }
-});
 
 initializeAuth();

@@ -9,8 +9,10 @@ import { fileTypeFromBuffer } from 'file-type';
 import multer from 'multer';
 import { z } from 'zod';
 import { pool } from './db.js';
+import { createAdminNotificationHub } from './admin-notification-hub.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const adminNotificationHub = createAdminNotificationHub();
 const uploadDirectory = path.resolve(root, process.env.UPLOAD_DIR || '../papyrus-private-uploads');
 const port = Number(process.env.PORT || 3000);
 const production = process.env.NODE_ENV === 'production';
@@ -185,6 +187,26 @@ app.get('/api/config', (req, res) => {
   }
 
   res.set('Cache-Control', 'no-store').json({ supabaseUrl, supabaseAnonKey });
+});
+
+app.get('/api/admin/notifications', requireAdmin, (req, res) => {
+  res.status(200).set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no'
+  });
+  const unsubscribe = adminNotificationHub.subscribe(res);
+  const keepAlive = setInterval(() => {
+    if (!res.destroyed) res.write(': keep-alive\n\n');
+  }, 25000);
+  keepAlive.unref();
+  res.on('close', () => {
+    clearInterval(keepAlive);
+    unsubscribe();
+  });
+
+  res.flushHeaders();
+  res.write(': connected\n\n');
 });
 
 app.post('/api/applications', applicationLimiter, requireApplicationOrigin, (req, res, next) => {
@@ -586,6 +608,7 @@ async function saveApplication(req, res) {
     }
 
     await connection.commit();
+    adminNotificationHub.publishRegistration(applicationId);
     res.status(201).json({ reference: applicationId });
   } catch (error) {
     if (connection) await connection.rollback().catch((rollbackError) => {

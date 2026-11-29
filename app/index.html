@@ -48,7 +48,7 @@
           <h2>Chaque avenir <em>commence ici.</em></h2>
           <p>Examinez les dossiers, consultez les pièces et accompagnez chaque famille vers la prochaine étape.</p>
         </div>
-        <div class="live-status"><span class="live-dot"></span><span>Synchronisation en direct</span><small>toutes les 5 secondes</small></div>
+        <div class="live-status"><span class="live-dot"></span><span>Alertes d’inscription en temps réel</span><small>La liste reste stable jusqu’à actualisation</small></div>
       </section>
 
       <section class="stats-grid" aria-label="Résumé des candidatures">
@@ -86,10 +86,14 @@
             <h2>Dossiers de candidature</h2>
             <p id="last-updated" class="last-updated" aria-live="polite">En attente de connexion</p>
           </div>
-          <button id="refresh-button" class="btn refresh-button" type="button">
-            <span aria-hidden="true">↻</span> Actualiser
-          </button>
+          <div class="board-actions">
+            <button id="enable-notifications" class="btn notification-button hidden" type="button">Activer alertes bureau</button>
+            <button id="refresh-button" class="btn refresh-button" type="button">
+              <span aria-hidden="true">↻</span> Actualiser
+            </button>
+          </div>
         </div>
+        <p id="notification-status" class="notification-status" aria-live="polite">Connectez-vous pour recevoir les alertes en direct.</p>
 
         <div class="board-filters">
           <div class="filter-group" role="group" aria-label="Filtrer les dossiers">

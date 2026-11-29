@@ -174,7 +174,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   font-weight: 800;
   white-space: nowrap;
 }
-.live-status small { grid-column: 2; color: var(--muted); font-size: .63rem; font-weight: 500; }
+.live-status small { grid-column: 2; color: var(--muted); font-size: .63rem; font-weight: 500; white-space: normal; }
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: #319563; box-shadow: 0 0 0 5px rgba(49,149,99,.13); animation: pulse 2s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(49,149,99,0); } }
 
@@ -210,9 +210,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Main application board */
 .board-panel { padding: 28px; background: rgba(255,255,255,.95); border: 1px solid #e7e9ef; border-radius: 20px; box-shadow: var(--shadow); }
 .board-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.board-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .board-toolbar h2 { font-size: 2.1rem; line-height: 1; }
 .board-toolbar .eyebrow { margin-bottom: 8px; }
 .last-updated { margin: 7px 0 0; color: var(--muted); font-size: .67rem; }
+.notification-status { margin: 5px 0 0; color: var(--muted); font-size: .66rem; }
 .btn {
   min-height: 42px;
   display: inline-flex;
@@ -236,6 +238,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .btn.primary:hover:not(:disabled) { background: #a50d26; }
 .refresh-button { border-color: #dfe4ed; }
 .refresh-button span { color: var(--red); font-size: 1rem; }
+.notification-button { color: var(--blue); background: var(--blue-soft); border-color: #d8e1f4; }
 .board-filters { margin-top: 22px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .filter-group { display: flex; flex-wrap: wrap; gap: 7px; }
 .filter-button { padding: 8px 14px; color: #626c7d; background: transparent; border: 1px solid transparent; border-radius: 999px; cursor: pointer; font-size: .67rem; font-weight: 800; transition: .18s ease; }
@@ -346,9 +349,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .stat-card strong { font-size: 2.25rem; }
   .stat-total strong { font-size: 2.55rem; }
   .board-panel { padding: 19px 14px; border-radius: 16px; }
-  .board-toolbar { align-items: flex-start; }
+  .board-toolbar { align-items: flex-start; flex-wrap: wrap; }
   .board-toolbar h2 { font-size: 1.8rem; }
-  .refresh-button { min-height: 38px; padding: 8px 11px; white-space: nowrap; }
+  .board-actions { width: 100%; max-width: 100%; }
+  .board-actions .btn { min-height: 38px; padding: 8px 11px; white-space: nowrap; }
   .filter-group { gap: 3px; }
   .filter-button { padding: 7px 10px; font-size: .62rem; }
   .application-card { padding: 16px 12px; border-radius: 12px; }
