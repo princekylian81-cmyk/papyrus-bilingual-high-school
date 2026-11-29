@@ -29,9 +29,9 @@ The shared visual system uses the school's navy, institutional blue, red and lig
 
 ## Administrator API
 
-The secretary dashboard is served by the Node.js API at `/app/` (for example, `https://<api-domain>/app/`). It is not part of the GitHub Pages static site. Staff sign in with the e-mail address and password of their Supabase account; the API verifies each access token with Supabase and only allows e-mail addresses listed in `SUPABASE_ADMIN_EMAILS`. The dashboard checks the API every five seconds and lets staff review application details and download submitted documents.
+The secretary dashboard is served by the Node.js API at `/app/` (for example, `https://<api-domain>/app/`). It is not part of the GitHub Pages static site. Staff sign in with their Supabase e-mail/password or Google account; the API verifies each access token with Supabase and only allows e-mail addresses listed in `SUPABASE_ADMIN_EMAILS`. The dashboard checks the API every five seconds and lets staff review application details and download submitted documents.
 
-In the Supabase dashboard, enable email/password authentication and create or invite an account for each secretary e-mail address in `SUPABASE_ADMIN_EMAILS`. Keep account creation restricted to administrators. `SUPABASE_ANON_KEY` is a public client key; never put a Supabase service-role key in the website or this configuration.
+In the Supabase dashboard, enable Email and Google under Authentication providers, create or invite the secretary accounts, and add `/app/` on the API domain to the allowed redirect URLs for Google OAuth. Configure the Google OAuth client credentials in Supabase. `SUPABASE_ANON_KEY` is a public client key; never put a Supabase service-role key in the website or this configuration.
 
 The `admin.html` page is a public static information page; it does not display private records. Use `/app/` for the secured secretary dashboard.
 

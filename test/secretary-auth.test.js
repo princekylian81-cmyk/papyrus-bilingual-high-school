@@ -7,10 +7,11 @@ const [loginPage, dashboardScript] = await Promise.all([
   readFile(new URL('../app/app.js', import.meta.url), 'utf8')
 ]);
 
-test('secretary dashboard uses email and password without Google OAuth', () => {
+test('secretary dashboard supports email/password and Google OAuth', () => {
   assert.match(loginPage, /id="admin-email" type="email"/);
   assert.match(loginPage, /id="admin-password" type="password"/);
-  assert.doesNotMatch(loginPage, /google-login|Continuer avec Google/i);
+  assert.match(loginPage, /id="google-login"[^>]*>Continuer avec Google</);
   assert.match(dashboardScript, /signInWithPassword/);
-  assert.doesNotMatch(dashboardScript, /signInWithOAuth|googleLoginButton|Google/i);
+  assert.match(dashboardScript, /signInWithOAuth/);
+  assert.match(dashboardScript, /provider: 'google'/);
 });
