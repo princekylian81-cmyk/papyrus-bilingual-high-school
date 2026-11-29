@@ -4,7 +4,6 @@ const emailInput = document.getElementById('admin-email');
 const passwordInput = document.getElementById('admin-password');
 const loginForm = document.getElementById('login-form');
 const loginButton = document.getElementById('login-button');
-const googleLoginButton = document.getElementById('google-login');
 const signoutButton = document.getElementById('signout-button');
 const refreshButton = document.getElementById('refresh-button');
 const banner = document.getElementById('status-banner');
@@ -288,7 +287,7 @@ async function readError(response) {
 async function fetchApplications({ quiet = false } = {}) {
   if (isFetching || document.hidden) return;
   if (!authSession?.access_token) {
-    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Connectez-vous pour consulter les dossiers</strong><span>Utilisez le compte e-mail ou Google autorisé du secrétariat.</span></div>';
+    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Connectez-vous pour consulter les dossiers</strong><span>Utilisez le compte e-mail autorisé du secrétariat.</span></div>';
     renderCounters([]);
     return;
   }
@@ -382,24 +381,6 @@ loginForm.addEventListener('submit', async (event) => {
   }
 });
 
-googleLoginButton.addEventListener('click', async () => {
-  if (!supabaseClient) {
-    setBanner('Le service de connexion n’est pas configuré. Contactez l’administrateur.', 'error');
-    return;
-  }
-  googleLoginButton.disabled = true;
-  try {
-    const { error } = await supabaseClient.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/app/` }
-    });
-    if (error) throw error;
-  } catch (error) {
-    setBanner(error.message || 'Connexion avec Google impossible.', 'error');
-    googleLoginButton.disabled = false;
-  }
-});
-
 signoutButton.addEventListener('click', async () => {
   try {
     const { error } = await supabaseClient.auth.signOut();
@@ -414,7 +395,6 @@ function updateAuthControls(session) {
   emailInput.disabled = Boolean(session);
   passwordInput.disabled = Boolean(session);
   loginButton.disabled = Boolean(session);
-  googleLoginButton.classList.toggle('hidden', Boolean(session));
   signoutButton.classList.toggle('hidden', !session);
 }
 
@@ -422,7 +402,7 @@ function clearAuthenticatedData() {
   applicationsCache = [];
   hasLoaded = false;
   renderCounters([]);
-  listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Session fermée</strong><span>Connectez-vous avec le compte e-mail ou Google autorisé du secrétariat.</span></div>';
+  listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Session fermée</strong><span>Connectez-vous avec le compte e-mail autorisé du secrétariat.</span></div>';
   lastUpdated.textContent = 'En attente de connexion';
   setBanner('Connectez-vous pour consulter les candidatures.', 'info');
 }
