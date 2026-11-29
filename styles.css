@@ -18,17 +18,6 @@
   --reduced-motion: prefer-reduced-motion;
 }
 
-/* Reduce motion support */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
 * { box-sizing: border-box; }
 
 html { scroll-behavior: smooth; }
@@ -1278,6 +1267,7 @@ body.application-waiting-active > :not(#application-waiting) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html:not(.motion-enabled),
   html:not(.motion-enabled) *,
   html:not(.motion-enabled) *::before,
   html:not(.motion-enabled) *::after {
@@ -3359,6 +3349,21 @@ tbody tr:hover { background: rgba(101,181,255,0.08); }
     clip-path: none !important;
     transform: none !important;
   }
+}
+
+html:not(.motion-enabled),
+html:not(.motion-enabled) *,
+html:not(.motion-enabled) *::before,
+html:not(.motion-enabled) *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html:not(.motion-enabled) .papyrus-scroll-progress,
+html:not(.motion-enabled) .cursor-orbit {
+  display: none !important;
 }
 
 .page-hero {

@@ -516,7 +516,7 @@ function applyLanguage(language) {
 
   const toggle = document.querySelector('[data-language-toggle]');
   if (toggle) {
-    toggle.textContent = currentLanguage === 'en' ? 'FR' : 'EN';
+    toggle.textContent = currentLanguage.toUpperCase();
     toggle.setAttribute('aria-label', currentLanguage === 'en' ? 'Switch to French' : 'Passer en anglais');
     toggle.setAttribute('aria-pressed', String(currentLanguage === 'fr'));
   }
