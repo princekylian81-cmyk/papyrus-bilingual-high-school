@@ -95,11 +95,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   line-height: 1;
 }
 .header-kicker { display: block; margin-bottom: 4px; color: #eab9c2; font-size: .6rem; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
-.header-actions { display: flex; justify-content: flex-end; align-items: end; gap: 10px; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: end; gap: 8px; }
 .token-box { display: grid; gap: 5px; }
 .token-box span { color: rgba(255,255,255,.7); font-size: .58rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .token-box input {
-  width: min(245px, 28vw);
+  width: min(190px, 19vw);
   min-height: 40px;
   padding: 9px 12px;
   color: var(--ink);
@@ -109,6 +109,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   box-shadow: inset 0 1px 2px rgba(8,26,66,.08);
 }
 .token-box input::placeholder { color: #9298a5; }
+.header-actions.is-authenticated .token-box,
+.header-actions.is-authenticated #login-button,
+.header-actions.is-authenticated #google-login { display: none; }
+.google-button { color: white; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.32); white-space: nowrap; }
+.google-button:hover:not(:disabled) { background: rgba(255,255,255,.2); }
+.signout-button { color: white; background: transparent; border-color: rgba(255,255,255,.35); }
 
 /* Dashboard introduction and live signal */
 .secretary-layout { width: min(1420px, calc(100% - 64px)); margin: 0 auto; padding: 42px 0 32px; }
@@ -324,10 +330,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (max-width: 680px) {
   .secretary-header { grid-template-columns: 1fr; gap: 14px; padding: 14px 18px 17px; }
   .brand-mark { width: 49px; height: 49px; }
-  .header-actions { justify-content: stretch; align-items: end; }
-  .token-box { flex: 1; }
+  .header-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; align-items: end; }
+  .token-box { min-width: 0; }
   .token-box input { width: 100%; min-width: 0; }
-  .header-actions .btn { min-width: 105px; }
+  .header-actions .btn { min-width: 0; }
   .secretary-layout { width: calc(100% - 28px); padding-top: 23px; }
   .welcome-row { min-height: 0; align-items: flex-start; flex-direction: column; gap: 20px; padding: 26px 22px; border-radius: 17px; }
   .welcome-row::before { top: -205px; right: -215px; }

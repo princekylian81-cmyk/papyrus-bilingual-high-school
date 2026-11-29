@@ -1,7 +1,11 @@
 const API_BASE_URL = window.PAPYRUS_API_BASE_URL?.replace(/\/+$/, '') || window.location.origin;
 const listElement = document.getElementById('application-list');
-const tokenInput = document.getElementById('admin-token');
-const tokenForm = document.getElementById('token-form');
+const emailInput = document.getElementById('admin-email');
+const passwordInput = document.getElementById('admin-password');
+const loginForm = document.getElementById('login-form');
+const loginButton = document.getElementById('login-button');
+const googleLoginButton = document.getElementById('google-login');
+const signoutButton = document.getElementById('signout-button');
 const refreshButton = document.getElementById('refresh-button');
 const banner = document.getElementById('status-banner');
 const lastUpdated = document.getElementById('last-updated');
@@ -28,20 +32,13 @@ let applicationsCache = [];
 let isFetching = false;
 let hasLoaded = false;
 let pollTimeout;
-
-function getToken() {
-  try {
-    return sessionStorage.getItem('papyrus-admin-token') || '';
-  } catch (error) {
-    setBanner('Le navigateur ne permet pas de garder la session secrète. Autorisez le stockage de session puis réessayez.', 'error');
-    return '';
-  }
-}
+let supabaseClient;
+let authSession;
 
 function buildHeaders() {
   return {
     Accept: 'application/json',
-    Authorization: `Bearer ${getToken()}`
+    Authorization: `Bearer ${authSession?.access_token || ''}`
   };
 }
 
@@ -79,7 +76,11 @@ function methodLabel(method) {
 
 function formatDateOnly(value) {
   if (!value) return '—';
-  const date = new Date(`${value}T00:00:00`);
+  const datePart = value instanceof Date
+    ? value.toISOString().slice(0, 10)
+    : String(value).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '—';
+  const date = new Date(`${datePart}T00:00:00`);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('fr-FR', {
     day: '2-digit',
@@ -279,16 +280,15 @@ function renderApplications() {
 
 async function readError(response) {
   const payload = await response.json().catch(() => ({}));
-  if (response.status === 401) return 'Jeton administrateur invalide ou expiré.';
-  if (response.status === 403) return 'Accès refusé par le serveur. Vérifiez que vous ouvrez l’application depuis le domaine Papyrus.';
+  if (response.status === 401) return 'Votre session a expiré. Reconnectez-vous.';
+  if (response.status === 403) return payload.error || 'Ce compte n’est pas autorisé à accéder aux dossiers.';
   return payload.error || `Le serveur a répondu avec le code ${response.status}.`;
 }
 
 async function fetchApplications({ quiet = false } = {}) {
   if (isFetching || document.hidden) return;
-  const token = getToken();
-  if (!token) {
-    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Connectez-vous pour consulter les dossiers</strong><span>Le jeton administrateur est requis. Les dossiers restent protégés.</span></div>';
+  if (!authSession?.access_token) {
+    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Connectez-vous pour consulter les dossiers</strong><span>Utilisez le compte e-mail ou Google autorisé du secrétariat.</span></div>';
     renderCounters([]);
     return;
   }
@@ -361,33 +361,111 @@ async function updateApplicationStatus(applicationId, nextStatus, button, decisi
   }
 }
 
-tokenForm.addEventListener('submit', (event) => {
+loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const token = tokenInput.value.trim();
-  if (!token) {
-    try {
-      sessionStorage.removeItem('papyrus-admin-token');
-    } catch (error) {
-      setBanner('Impossible de fermer la session dans ce navigateur.', 'error');
-      return;
-    }
-    applicationsCache = [];
-    hasLoaded = false;
-    renderCounters([]);
-    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Session fermée</strong><span>Entrez le jeton administrateur pour consulter les dossiers.</span></div>';
-    setBanner('Session fermée.', 'info');
+  if (!supabaseClient) {
+    setBanner('Le service de connexion n’est pas configuré. Contactez l’administrateur.', 'error');
     return;
   }
-
+  loginButton.disabled = true;
   try {
-    sessionStorage.setItem('papyrus-admin-token', token);
-    fetchApplications();
+    const { error } = await supabaseClient.auth.signInWithPassword({
+      email: emailInput.value.trim(),
+      password: passwordInput.value
+    });
+    if (error) throw error;
+    passwordInput.value = '';
   } catch (error) {
-    setBanner('Le navigateur ne permet pas de garder la session secrète. Autorisez le stockage de session puis réessayez.', 'error');
+    setBanner(error.message || 'Connexion impossible. Vérifiez votre adresse e-mail et votre mot de passe.', 'error');
+  } finally {
+    loginButton.disabled = false;
   }
 });
 
-tokenInput.value = getToken();
+googleLoginButton.addEventListener('click', async () => {
+  if (!supabaseClient) {
+    setBanner('Le service de connexion n’est pas configuré. Contactez l’administrateur.', 'error');
+    return;
+  }
+  googleLoginButton.disabled = true;
+  try {
+    const { error } = await supabaseClient.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/app/` }
+    });
+    if (error) throw error;
+  } catch (error) {
+    setBanner(error.message || 'Connexion avec Google impossible.', 'error');
+    googleLoginButton.disabled = false;
+  }
+});
+
+signoutButton.addEventListener('click', async () => {
+  try {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) throw error;
+  } catch (error) {
+    setBanner(error.message || 'La déconnexion a échoué.', 'error');
+  }
+});
+
+function updateAuthControls(session) {
+  loginForm.classList.toggle('is-authenticated', Boolean(session));
+  emailInput.disabled = Boolean(session);
+  passwordInput.disabled = Boolean(session);
+  loginButton.disabled = Boolean(session);
+  googleLoginButton.classList.toggle('hidden', Boolean(session));
+  signoutButton.classList.toggle('hidden', !session);
+}
+
+function clearAuthenticatedData() {
+  applicationsCache = [];
+  hasLoaded = false;
+  renderCounters([]);
+  listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">P</span><strong>Session fermée</strong><span>Connectez-vous avec le compte e-mail ou Google autorisé du secrétariat.</span></div>';
+  lastUpdated.textContent = 'En attente de connexion';
+  setBanner('Connectez-vous pour consulter les candidatures.', 'info');
+}
+
+async function initializeAuth() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/config`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(await readError(response));
+    const { supabaseUrl, supabaseAnonKey } = await response.json();
+    if (!window.supabase?.createClient || !supabaseUrl || !supabaseAnonKey) {
+      throw new Error('La bibliothèque ou la configuration Supabase est manquante.');
+    }
+
+    supabaseClient = window.supabase.createClient(supabaseUrl, supabaseAnonKey);
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    authSession = data.session;
+    updateAuthControls(authSession);
+    if (authSession) {
+      fetchApplications();
+      scheduleNextPoll();
+    }
+    else clearAuthenticatedData();
+
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      const wasAuthenticated = Boolean(authSession);
+      authSession = session;
+      updateAuthControls(session);
+      if (session) {
+        fetchApplications();
+        scheduleNextPoll();
+      } else if (wasAuthenticated) {
+        window.clearTimeout(pollTimeout);
+        clearAuthenticatedData();
+      }
+    });
+  } catch (error) {
+    updateAuthControls(null);
+    setBanner(error.message || 'Impossible de préparer la connexion au secrétariat.', 'error');
+    listElement.innerHTML = '<div class="empty-state"><span class="empty-mark" aria-hidden="true">!</span><strong>Connexion indisponible</strong><span>Vérifiez la configuration Supabase du serveur puis actualisez.</span></div>';
+  }
+}
+
 refreshButton.addEventListener('click', () => fetchApplications());
 
 for (const button of filterButtons) {
@@ -404,6 +482,7 @@ for (const button of filterButtons) {
 
 function scheduleNextPoll() {
   window.clearTimeout(pollTimeout);
+  if (!authSession?.access_token) return;
   pollTimeout = window.setTimeout(async () => {
     await fetchApplications({ quiet: true });
     scheduleNextPoll();
@@ -419,5 +498,4 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-fetchApplications();
-scheduleNextPoll();
+initializeAuth();

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -172,6 +172,19 @@ app.get('/api/health', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.get('/api/config', (req, res) => {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
+  if (!supabaseUrl || !supabaseAnonKey) {
+    res.status(503).set('Cache-Control', 'no-store').json({
+      error: 'Supabase authentication is not configured on this server.'
+    });
+    return;
+  }
+
+  res.set('Cache-Control', 'no-store').json({ supabaseUrl, supabaseAnonKey });
 });
 
 app.post('/api/applications', applicationLimiter, requireApplicationOrigin, (req, res, next) => {
@@ -412,6 +425,11 @@ app.get('/app', (req, res) => {
   }
   res.sendFile(path.join(root, 'app', 'index.html'));
 });
+app.get('/app/supabase.js', (req, res, next) => {
+  res.sendFile(path.join(root, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js'), (error) => {
+    if (error) next(error);
+  });
+});
 app.get('/app/:file', (req, res, next) => {
   const allowedAppFiles = new Set(['index.html', 'styles.css', 'app.js', 'payment.html', 'payment.js', 'papyrus-logo.png']);
   if (!allowedAppFiles.has(req.params.file)) {
@@ -465,7 +483,15 @@ app.use((error, req, res, next) => {
 async function saveApplication(req, res) {
   const parsed = applicationSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Please check the application details and try again.' });
+    const fields = [...new Set(
+      parsed.error.issues
+        .map((issue) => issue.path[0])
+        .filter((field) => typeof field === 'string')
+    )];
+    res.status(400).json({
+      error: 'Please check the application details and try again.',
+      fields
+    });
     return;
   }
 
@@ -687,21 +713,52 @@ function requireApplicationOrigin(req, res, next) {
   next();
 }
 
-function requireAdmin(req, res, next) {
-  const configuredToken = process.env.ADMIN_API_TOKEN;
+async function requireAdmin(req, res, next) {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
+  const adminEmails = new Set(
+    (process.env.SUPABASE_ADMIN_EMAILS || '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
   const supplied = req.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
-  if (!configuredToken || configuredToken.length < 32 || !supplied) {
-    res.status(401).json({ error: 'Administrator authorization required.' });
+  if (!supplied) {
+    res.status(401).json({ error: 'Connectez-vous avec un compte du secrétariat.' });
+    return;
+  }
+  if (!supabaseUrl || !supabaseAnonKey || adminEmails.size === 0) {
+    res.status(503).json({ error: 'La connexion Supabase du secrétariat n’est pas configurée.' });
     return;
   }
 
-  const expectedBuffer = Buffer.from(configuredToken);
-  const suppliedBuffer = Buffer.from(supplied);
-  if (expectedBuffer.length !== suppliedBuffer.length || !timingSafeEqual(expectedBuffer, suppliedBuffer)) {
-    res.status(401).json({ error: 'Administrator authorization required.' });
-    return;
+  try {
+    const response = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/user`, {
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supplied}`
+      },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) {
+      res.status(response.status === 401 || response.status === 403 ? 401 : 503).json({
+        error: response.status === 401 || response.status === 403
+          ? 'Votre session a expiré. Reconnectez-vous.'
+          : 'La vérification du compte Supabase a échoué.'
+      });
+      return;
+    }
+
+    const user = await response.json();
+    if (!user.email || !adminEmails.has(String(user.email).trim().toLowerCase())) {
+      res.status(403).json({ error: 'Ce compte n’est pas autorisé à accéder aux dossiers du secrétariat.' });
+      return;
+    }
+    next();
+  } catch (error) {
+    console.error('Supabase administrator verification failed:', error);
+    res.status(503).json({ error: 'Impossible de vérifier le compte auprès de Supabase.' });
   }
-  next();
 }
 
 function extensionFor(mediaType) {
@@ -710,10 +767,6 @@ function extensionFor(mediaType) {
     'image/jpeg': 'jpg',
     'image/png': 'png'
   }[mediaType];
-}
-
-if (production && (!process.env.ADMIN_API_TOKEN || process.env.ADMIN_API_TOKEN.length < 32)) {
-  throw new Error('ADMIN_API_TOKEN must contain at least 32 characters in production.');
 }
 
 await pool.query('SELECT 1');

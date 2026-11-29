@@ -508,12 +508,25 @@ document.addEventListener('DOMContentLoaded', () => {
         .then(async (response) => {
           const result = await response.json().catch(() => ({}));
           if (!response.ok) {
-            throw new Error(translate(result.error || 'Your application could not be submitted. Please try again later.'));
+            const fieldLabels = Array.isArray(result.fields)
+              ? result.fields.map((name) => {
+                const field = form.elements.namedItem(name);
+                if (field && 'classList' in field) field.classList.add('invalid');
+                return field?.labels?.[0]?.textContent.trim() || name;
+              })
+              : [];
+            const fieldMessage = fieldLabels.length
+              ? ` ${translate('Please check these fields:')} ${fieldLabels.join(', ')}.`
+              : '';
+            throw new Error(`${translate(result.error || 'Your application could not be submitted. Please try again later.')}${fieldMessage}`);
           }
           return result;
         })
         .then((result) => {
           const reference = String(result.reference || '');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(reference)) {
+            throw new Error(translate('The server did not return a valid application reference. Please contact the school before submitting again.'));
+          }
           try {
             sessionStorage.setItem('papyrus-parent-follow', JSON.stringify({
               reference,
