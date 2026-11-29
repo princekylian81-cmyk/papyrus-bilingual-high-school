@@ -2,7 +2,15 @@ const apiBaseUrl = (window.PAPYRUS_API_BASE_URL || '').trim().replace(/\/+$/, ''
 const params = new URLSearchParams(window.location.search);
 const requestedReference = params.get('reference') || params.get('applicationId') || '';
 const summaryStudent = document.getElementById('summary-student');
+const summaryDateOfBirth = document.getElementById('summary-date-of-birth');
+const summaryGender = document.getElementById('summary-gender');
 const summaryClass = document.getElementById('summary-class');
+const summaryEducationType = document.getElementById('summary-education-type');
+const summarySpecialty = document.getElementById('summary-specialty');
+const summaryGuardian = document.getElementById('summary-guardian');
+const summaryEmail = document.getElementById('summary-email');
+const summaryFatherPhone = document.getElementById('summary-father-phone');
+const summaryMotherPhone = document.getElementById('summary-mother-phone');
 const summaryAmount = document.getElementById('summary-amount');
 const paymentReference = document.getElementById('payment-reference');
 const confirmButton = document.getElementById('confirm-payment');
@@ -33,6 +41,13 @@ function formatFee(amount) {
   const value = Number(amount);
   return Number.isFinite(value) && value > 0
     ? `${new Intl.NumberFormat('fr-FR').format(value)} FCFA`
+    : '—';
+}
+
+function formatDate(value) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('fr-FR').format(date)
     : '—';
 }
 
@@ -70,7 +85,15 @@ async function loadApplication() {
 
     currentApplication = payload.application;
     summaryStudent.textContent = currentApplication.studentName || '—';
+    summaryDateOfBirth.textContent = formatDate(currentApplication.dateOfBirth);
+    summaryGender.textContent = currentApplication.gender || '—';
     summaryClass.textContent = window.formatPapyrusClass(currentApplication.desiredClass);
+    summaryEducationType.textContent = currentApplication.educationType || '—';
+    summarySpecialty.textContent = currentApplication.specialty || '—';
+    summaryGuardian.textContent = currentApplication.guardianName || '—';
+    summaryEmail.textContent = currentApplication.email || '—';
+    summaryFatherPhone.textContent = currentApplication.fatherPhone || '—';
+    summaryMotherPhone.textContent = currentApplication.motherPhone || '—';
     summaryAmount.textContent = `${formatFee(currentApplication.registrationFee)} · ${currentApplication.registrationLabel || 'Inscription'}`;
 
     if (currentApplication.status !== 'accepted') {

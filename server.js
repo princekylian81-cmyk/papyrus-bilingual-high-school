@@ -703,6 +703,12 @@ function parentView(application) {
   return {
     reference: application.id,
     studentName: application.studentName,
+    dateOfBirth: application.dateOfBirth,
+    gender: application.gender,
+    guardianName: application.guardianName,
+    fatherPhone: application.fatherPhone,
+    motherPhone: application.motherPhone,
+    email: application.email,
     desiredClass: application.desiredClass,
     educationType: application.educationType,
     specialty: application.specialty || '',
