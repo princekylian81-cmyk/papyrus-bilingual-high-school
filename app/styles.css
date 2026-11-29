@@ -110,7 +110,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 .token-box input::placeholder { color: #9298a5; }
 .header-actions.is-authenticated .token-box,
-.header-actions.is-authenticated #login-button { display: none; }
+.header-actions.is-authenticated #login-button,
+.header-actions.is-authenticated #google-login { display: none; }
+.google-button { color: white; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.32); white-space: nowrap; }
+.google-button:hover:not(:disabled) { background: rgba(255,255,255,.2); }
 .signout-button { color: white; background: transparent; border-color: rgba(255,255,255,.35); }
 
 /* Dashboard introduction and live signal */
